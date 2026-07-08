@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Skeletal Spatial Analytics</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #0b0f19; color: #f1f5f9; display: flex; margin: 0; height: 100vh; overflow: hidden; }
+        #sidebar { width: 320px; background: #111827; border-right: 1px solid #1f2937; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+        #main-view { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #090d16; }
+        canvas { background: #111827; border: 2px solid #374151; border-radius: 8px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.7); }
+        .alert-card { background: #1f2937; padding: 12px; border-radius: 6px; border-left: 4px solid #3b82f6; font-size: 0.9rem; }
+        .critical { border-left-color: #ef4444; background: #2d1a22; }
+        h3 { margin-top: 0; color: #6366f1; font-size: 1.1rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    </style>
+</head>
+<body>
+    <div id="sidebar">
+        <h3>Live Telemetry</h3>
+        <div id="state-box" class="alert-card">Tracking State: Connecting...</div>
+        <h3 style="margin-top: 20px;">Object Proximity</h3>
+        <div id="alerts-container" style="display: flex; flex-direction: column; gap: 10px;"></div>
+    </div>
+    <div id="main-view">
+        <h2 style="margin-bottom: 15px; color: #f8fafc; font-weight: 400;">Virtual Skeletal Tracking Map</h2>
+        <canvas id="radarCanvas" width="500" height="500"></canvas>
+    </div>
+    <script>
+        const canvas = document.getElementById('radarCanvas');
+        const ctx = canvas.getContext('2d');
+        const alertsContainer = document.getElementById('alerts-container');
+        const stateBox = document.getElementById('state-box');
+
+        const ws = new WebSocket("ws://127.0.0.1:8000/ws/tracking");
+
+        ws.onmessage = function(event) {
+            const data = JSON.parse(event.data);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Grid
+            ctx.strokeStyle = '#1f2937';
+            ctx.lineWidth = 1;
+            for(let i=0; i<canvas.width; i+=50) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(canvas.width, i); ctx.stroke();
+            }
+
+            // Draw Objects
+            data.room_objects.forEach(obj => {
+                ctx.fillStyle = '#4b5563';
+                ctx.fillRect(obj.x - 12, obj.y - 12, 24, 24);
+                ctx.fillStyle = '#9ca3af';
+                ctx.font = '12px sans-serif';
+                ctx.fillText(obj.name, obj.x - 25, obj.y - 18);
+            });
+
+            // Draw Skeleton
+            const joints = data.person.joints;
+            stateBox.innerText = `Tracking State: ${data.person.state}`;
+
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+
+            // Head to Spine
+            ctx.beginPath(); ctx.moveTo(joints.spine.x, joints.spine.y); ctx.lineTo(joints.head.x, joints.head.y); ctx.stroke();
+            // Arms
+            ctx.beginPath(); ctx.moveTo(joints.spine.x, joints.spine.y - 30); ctx.lineTo(joints.left_hand.x, joints.left_hand.y); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(joints.spine.x, joints.spine.y - 30); ctx.lineTo(joints.right_hand.x, joints.right_hand.y); ctx.stroke();
+            // Legs
+            ctx.beginPath(); ctx.moveTo(joints.spine.x, joints.spine.y); ctx.lineTo(joints.left_foot.x, joints.left_foot.y); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(joints.spine.x, joints.spine.y); ctx.lineTo(joints.right_foot.x, joints.right_foot.y); ctx.stroke();
+
+            // Head Node
+            ctx.fillStyle = '#34d399';
+            ctx.beginPath(); ctx.arc(joints.head.x, joints.head.y, 10, 0, 2*Math.PI); ctx.fill();
+
+            // Proximity Updates
+            alertsContainer.innerHTML = '';
+            data.proximity_alerts.forEach(alert => {
+                const card = document.createElement('div');
+                card.className = `alert-card ${alert.status !== 'Safe' ? 'critical' : ''}`;
+                card.innerHTML = `<strong>${alert.object}</strong><br>Distance: ${alert.distance_cm} cm <br><small>${alert.status}</small>`;
+                alertsContainer.appendChild(card);
+
+                if(alert.status !== 'Safe') {
+                    ctx.strokeStyle = 'rgba(239, 68, 68, 0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath(); ctx.arc(joints.spine.x, joints.spine.y, alert.distance_cm, 0, 2*Math.PI); ctx.stroke();
+                }
+            });
+        };
+    </script>
+</body>
+</html>
